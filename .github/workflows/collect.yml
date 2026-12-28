@@ -3,11 +3,14 @@ name: Collect delays
 # GitHub only starts scheduled jobs a few times a day when its servers are busy,
 # so each run keeps going for up to ~5h45m: every 10 minutes it samples the
 # running trains, saves what it learned, and about hourly it rebuilds the site.
-# The schedule below just makes sure a new run is always queued to take over.
+# Each run queues the next one before it ends; the schedule is only a fallback.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/10 * * * *"   # backup only: GitHub often skips these for hours
   workflow_dispatch:
+  push:                      # a change to the collector starts a fresh run straight away
+    branches: [main]
+    paths: [".github/workflows/collect.yml", "collector/collect.py"]
 
 permissions:
   contents: write
@@ -79,6 +82,11 @@ jobs:
             [ "$remaining" -le "$wait" ] && break
             [ "$wait" -gt 0 ] && sleep "$wait"
           done
+          # Queue the next run so collection never waits on GitHub's schedule; it starts
+          # as soon as this one finishes (the concurrency group holds it until then).
+          gh workflow run collect.yml --ref "${GITHUB_REF_NAME}" \
+            && echo "queued the next run" \
+            || echo "::warning::could not queue the next run; the schedule will start one"
           echo "cycles: $cycles, failed: $failures"
           # Fail the run (GitHub emails the owner) if most cycles could not reach the source.
           [ "$cycles" -gt 0 ] && [ $((failures * 2)) -gt "$cycles" ] && exit 1
