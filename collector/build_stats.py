@@ -58,6 +58,7 @@ def main():
     final: dict[int, dict] = {}
     statuses = Counter()
 
+    day_runs, day_cx = Counter(), Counter()
     for d in dates:
         p = files.get(d)
         if not p:
@@ -65,6 +66,9 @@ def main():
         i = di[d]
         for r in read_day(p):
             statuses[r["st"]] += 1
+            day_runs[i] += 1
+            if r["st"] == "CANCELLED":
+                day_cx[i] += 1
             if r["st"] == "NO_SERVICE" or not r.get("stops"):
                 continue
             n, stops = r["n"], r["stops"]
@@ -106,6 +110,11 @@ def main():
                                     "last": k == len(stops) - 1, "v": [None] * D}
 
     iso = [d.isoformat() for d in dates]
+    # Strike / disruption days: normally under 2% of runs are cancelled; on strike
+    # days it is 17-74%. Days at 8%+ are flagged so the dashboard can leave them out.
+    DISRUPTED_SHARE = 0.08
+    disrupted = [iso[i] for i in sorted(day_runs)
+                 if day_runs[i] >= 100 and day_cx[i] / day_runs[i] >= DISRUPTED_SHARE]
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "st").mkdir(parents=True)
@@ -144,6 +153,7 @@ def main():
         "trains": sorted(final.values(), key=lambda t: t["n"]),
         "totals": dict(statuses),
         "health": health,
+        "disrupted": disrupted,
     }
     (OUT / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), "utf-8")
 

@@ -302,6 +302,10 @@ footer code { font-family: var(--mono); }
       <span class="lbl">Days</span>
       <div class="seg" id="seg-d"></div>
     </div>
+    <div class="field" id="f-strike">
+      <span class="lbl">Strike days</span>
+      <div class="seg" id="seg-s"></div>
+    </div>
     <div class="field" id="f-svc">
       <span class="lbl">Service</span>
       <div class="chips" id="svc"></div>
@@ -334,6 +338,7 @@ footer code { font-family: var(--mono); }
     plan: store.get("plan", "p50"),
     cmp: store.get("cmp", null),
     days: store.get("days", "all"),
+    strikes: store.get("strikes", "skip"),
     svc: new Set(store.get("svc", [])),
     sort: null,
     open: null,
@@ -343,16 +348,20 @@ footer code { font-family: var(--mono); }
 
   // ---------- stats ----------
   const pct = (a, q) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(q * (s.length - 1) + 0.5))]; };
+  // Days the collector flagged as strikes or major disruption (8%+ of trains cancelled).
+  const disruptedSet = () => new Set(S.strikes === "skip" ? (IDX?.disrupted || []) : []);
   function windowIdx(dates) {
-    const n = Math.min(dates.length, S.weeks * 7), out = [];
+    const n = Math.min(dates.length, S.weeks * 7), out = [], skip = disruptedSet();
+    let skipped = 0;
     for (let i = dates.length - n; i < dates.length; i++) {
+      if (skip.has(dates[i])) { skipped++; continue; }
       const wd = new Date(dates[i] + "T12:00:00Z").getUTCDay(); // 0 Sun
       const weekend = wd === 0 || wd === 6;
       if (S.days === "wk" && weekend) continue;
       if (S.days === "we" && !weekend) continue;
       out.push(i);
     }
-    return { idx: out, weeks: n / 7 };
+    return { idx: out, weeks: (n - skipped) / 7, skipped };
   }
   function stat(v, win) {
     const obs = []; let cx = 0;
@@ -382,6 +391,13 @@ footer code { font-family: var(--mono); }
     seg($("#seg-n"), [[0, "Any"], [1, "1+/wk"], [2, "2+"], [3, "3+"], [5, "5+"]], "N");
     seg($("#seg-w"), [[2, "2 wks"], [4, "4"], [8, "8"], [12, "12"]], "weeks");
     seg($("#seg-d"), [["all", "All"], ["wk", "Mon–Fri"], ["we", "Weekend"]], "days");
+    if (IDX) {
+      const n = Math.min(IDX.dates.length, S.weeks * 7), inWin = new Set(IDX.dates.slice(-n));
+      const k = (IDX.disrupted || []).filter(d => inWin.has(d)).length;
+      seg($("#seg-s"), [["skip", k ? `Leave out (${k})` : "Leave out"], ["keep", "Include"]], "strikes");
+      $("#f-strike").title = (IDX.disrupted || []).length
+        ? "Days with 8% or more of trains cancelled: " + IDX.disrupted.map(fmtDate).join(", ") : "No strike days recorded";
+    }
     seg($("#seg-p"), PLANS.map(p => [p.k, p.label]), "plan");
     const sv = $("#svc"); sv.innerHTML = "";
     const present = new Set((IDX?.trains || []).map(t => t.svc));
