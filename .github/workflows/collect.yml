@@ -22,7 +22,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
+      # Start from the latest saved data, not from the commit that was current when this
+      # run was queued (a queued run can wait ~6 hours behind the one before it).
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
 
       - uses: actions/setup-python@v5
         with:
@@ -51,10 +55,17 @@ jobs:
             git add data
             if ! git diff --cached --quiet; then
               git commit -q -m "data: $(TZ=Europe/Lisbon date '+%Y-%m-%d %H:%M')"
+              saved=0
               for i in 1 2 3; do
-                git pull -q --rebase && git push -q && break
+                # On a clash, keep this run's data: it is the only thing that writes data/.
+                strategy=""; [ "$i" -gt 1 ] && strategy="-X theirs"
+                if git pull -q --rebase $strategy && git push -q; then saved=1; break; fi
+                git rebase --abort 2>/dev/null || true
                 sleep 5
               done
+              if [ "$saved" = 0 ]; then
+                echo "::warning::could not save cycle $cycles; keeping it for the next cycle"
+              fi
             fi
 
             now=$(date +%s)
